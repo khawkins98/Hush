@@ -1,39 +1,21 @@
-/// WebdriverIO config for the Path B (full-stack) E2E suite (#57).
-///
-/// Drives a real built Hush binary through `tauri-driver`. Pre-#202
-/// every e2e ran in Path A — Playwright against the SvelteKit dev
-/// server with the Tauri IPC layer mocked — so flows that depend
-/// on a real `invoke` round-trip, real `listen` events, or
-/// secondary-window lifecycle (HUD show/hide) had no automated
-/// coverage. Path B closes that gap.
-///
-/// **Status: scaffold.** The infrastructure runs locally on Linux
-/// once the prerequisites in `tests/e2e-tauri/README.md` are
-/// installed; CI integration is deferred until macOS support in
-/// `tauri-driver` matures (Hush's primary dev platform is macOS).
-///
-/// Platform notes:
-/// - **Linux**: stable. Use `xvfb-run npm run test:e2e:tauri` for
-///   headless. The binary path below points at the Tauri-bundled
-///   debug artefact.
-/// - **macOS**: tauri-driver's macOS back-end is the rough edge
-///   per <https://v2.tauri.app/develop/tests/webdriver/>. Until
-///   the upstream guide marks it stable, hands-on smoke remains
-///   the dev-loop story for macOS.
-/// - **Windows**: also supported by tauri-driver but not in
-///   Hush's matrix today (no Windows artefacts shipped yet).
-
+// Native WebdriverIO smoke. See tests/e2e-tauri/README.md for prerequisites.
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { once } from "node:events";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import type { Options } from "@wdio/types";
 
-// Resolve the debug binary tauri-driver should launch. The Tauri
-// bundler emits to `src-tauri/target/{debug|release}/bundle/<...>`
-// per-platform; for Path B we always run the debug build (faster
-// rebuild, panic backtraces useful when a spec finds a real bug).
+declare global {
+  namespace WebdriverIO {
+    interface Capabilities {
+      "tauri:options"?: { application: string };
+    }
+  }
+}
+
+// Default to a local debug build. The package smoke supplies the extracted binary.
 const platform = process.platform;
-const projectRoot = resolve(__dirname);
+const projectRoot = import.meta.dirname;
 const targetDir = resolve(projectRoot, "src-tauri/target/debug");
 
 function resolveAppPath(): string {
@@ -50,14 +32,15 @@ function resolveAppPath(): string {
   return resolve(targetDir, "hush");
 }
 
-const appPath = resolveAppPath();
+const appPath = process.env.HUSH_TEST_BINARY || resolveAppPath();
+let profile: string | undefined;
 
 // Track the tauri-driver child so the WDIO `onComplete` hook can
 // shut it down. Without this the driver lingers until the next
 // `npm run test:e2e:tauri` invocation hits a port collision.
 let tauriDriver: ChildProcess | undefined;
 
-export const config: Options.Testrunner = {
+export const config: WebdriverIO.Config = {
   runner: "local",
 
   tsConfigPath: "./tests/e2e-tauri/tsconfig.json",
@@ -74,7 +57,7 @@ export const config: Options.Testrunner = {
   port: 4444,
   capabilities: [
     {
-      browserName: "wry",
+      "wdio:enforceWebDriverClassic": true,
       "tauri:options": {
         application: appPath,
       },
@@ -95,29 +78,36 @@ export const config: Options.Testrunner = {
   // driver itself is a Rust binary the user installs via
   // `cargo install tauri-driver --locked` (see
   // `tests/e2e-tauri/README.md` for the prereq list).
-  onPrepare(): Promise<void> | void {
+  async onPrepare() {
     if (!existsSync(appPath)) {
       throw new Error(
         `tauri-driver: app binary not found at ${appPath}. ` +
           `Did you forget to \`npm run tauri build -- --debug\` first?`,
       );
     }
+    // WebKitWebDriver launches the real app. Without isolation it can
+    // open or migrate the developer's database and reuse onboarding state.
+    const env = { ...process.env };
+    if (platform === "linux") {
+      profile = mkdtempSync(resolve(tmpdir(), "hush-wdio-"));
+      env.HOME = profile;
+      env.XDG_DATA_HOME = resolve(profile, "data");
+      env.XDG_CONFIG_HOME = resolve(profile, "config");
+      env.XDG_CACHE_HOME = resolve(profile, "cache");
+      env.XDG_STATE_HOME = resolve(profile, "state");
+    }
     tauriDriver = spawn("tauri-driver", [], {
+      env,
       stdio: ["ignore", "inherit", "inherit"],
     });
-    tauriDriver.on("error", (err) => {
-      // Most common cause: the binary isn't installed.
-      // eslint-disable-next-line no-console
-      console.error(
-        `tauri-driver failed to start (${err.message}). Install via ` +
-          `\`cargo install tauri-driver --locked\`.`,
-      );
-    });
+    await once(tauriDriver, "spawn");
   },
 
-  onComplete(): void {
-    if (tauriDriver && !tauriDriver.killed) {
-      tauriDriver.kill("SIGTERM");
+  async onComplete() {
+    if (tauriDriver?.exitCode === null && !tauriDriver.signalCode) {
+      const exited = once(tauriDriver, "exit");
+      if (tauriDriver.kill("SIGTERM")) await exited;
     }
+    if (profile) rmSync(profile, { recursive: true, force: true });
   },
 };
