@@ -50,7 +50,8 @@ jobs:
         # not yet shipping Windows artefacts. Promote `windows-latest`
         # into this matrix when Windows distribution lands (M6 per
         # PRD §11) and the full check is worth the cost.
-        os: [ubuntu-latest, macos-latest]
+        # whisper-rs-sys 0.13.1 generates invalid layouts on Ubuntu 26.04.
+        os: [ubuntu-24.04, macos-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

@@ -83,7 +83,8 @@ jobs:
           - platform: macos-latest
             label: macOS (Apple Silicon)
             args: --target aarch64-apple-darwin
-          - platform: ubuntu-latest
+          # Match the native CI image for whisper-rs-sys 0.13.1.
+          - platform: ubuntu-24.04
             label: Linux
             args: ''
           - platform: windows-latest
@@ -95,7 +96,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install Linux system dependencies
-        if: matrix.platform == 'ubuntu-latest'
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
