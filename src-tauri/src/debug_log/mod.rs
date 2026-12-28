@@ -211,32 +211,6 @@ where
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn console_visibility_defaults_to_hidden() {
-        // The debug window is created `visible: false` in
-        // tauri.conf.json, so a fresh state must start with streaming
-        // disabled — otherwise the #986 leak comes back silently.
-        let state = DebugLogState::new();
-        assert!(!state.console_visible());
-    }
-
-    #[test]
-    fn console_visibility_roundtrips_and_is_shared_across_clones() {
-        // The layer holds one clone of the state and the IPC layer
-        // another; the visibility flag must be shared, not per-clone.
-        let state = DebugLogState::new();
-        let layer_clone = state.clone();
-        state.set_console_visible(true);
-        assert!(layer_clone.console_visible());
-        layer_clone.set_console_visible(false);
-        assert!(!state.console_visible());
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Field visitor
 // ---------------------------------------------------------------------------
@@ -299,5 +273,31 @@ impl Visit for FieldCollector {
     fn record_f64(&mut self, field: &Field, value: f64) {
         self.extra
             .push((field.name().to_string(), value.to_string()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn console_visibility_defaults_to_hidden() {
+        // The debug window is created `visible: false` in
+        // tauri.conf.json, so a fresh state must start with streaming
+        // disabled — otherwise the #986 leak comes back silently.
+        let state = DebugLogState::new();
+        assert!(!state.console_visible());
+    }
+
+    #[test]
+    fn console_visibility_roundtrips_and_is_shared_across_clones() {
+        // The layer holds one clone of the state and the IPC layer
+        // another; the visibility flag must be shared, not per-clone.
+        let state = DebugLogState::new();
+        let layer_clone = state.clone();
+        state.set_console_visible(true);
+        assert!(layer_clone.console_visible());
+        layer_clone.set_console_visible(false);
+        assert!(!state.console_visible());
     }
 }
